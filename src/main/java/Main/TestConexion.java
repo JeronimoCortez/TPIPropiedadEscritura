@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import Config.DatabaseConnection;
 
 public class TestConexion {
+
     public static void main(String[] args) {
         try (Connection conn = DatabaseConnection.getConnection()) {
             if (conn != null) {

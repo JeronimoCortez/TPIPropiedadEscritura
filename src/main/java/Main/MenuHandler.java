@@ -1,562 +1,453 @@
 package Main;
 
-import Models.Domicilio;
-import Models.Persona;
-import Service.PersonaServiceImpl;
-
+import Enums.Destino;
+import Models.EscrituraNotarial;
+import Models.Propiedad;
+import Service.EscrituraNotarialServiceImpl;
+import Service.PropiedadServiceImpl;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Scanner;
 
 /**
- * Controlador de las operaciones del menú (Menu Handler).
- * Gestiona toda la lógica de interacción con el usuario para operaciones CRUD.
+ * Controlador de las operaciones del menú para Propiedad / EscrituraNotarial.
+ * Gestiona toda la lógica de interacción con el usuario para operaciones CRUD y
+ * de asociación entre Propiedad y EscrituraNotarial.
  *
- * Responsabilidades:
- * - Capturar entrada del usuario desde consola (Scanner)
- * - Validar entrada básica (conversión de tipos, valores vacíos)
- * - Invocar servicios de negocio (PersonaService, DomicilioService)
- * - Mostrar resultados y mensajes de error al usuario
- * - Coordinar operaciones complejas (crear persona con domicilio, etc.)
+ * Responsabilidades: - Capturar entrada del usuario desde consola (Scanner) -
+ * Validar entrada básica (conversión de tipos, valores vacíos) - Invocar
+ * servicios de negocio (PropiedadService, EscrituraNotarialService) - Mostrar
+ * resultados y mensajes de error al usuario
  *
- * Patrón: Controller (MVC) - capa de presentación en arquitectura de 4 capas
- * Arquitectura: Main → Service → DAO → Models
- *
- * IMPORTANTE: Este handler NO contiene lógica de negocio.
- * Todas las validaciones de negocio están en la capa Service.
+ * IMPORTANTE: Este handler NO contiene lógica de negocio. Todas las
+ * validaciones importantes están en la capa Service.
  */
 public class MenuHandler {
-    /**
-     * Scanner compartido para leer entrada del usuario.
-     * Inyectado desde AppMenu para evitar múltiples Scanners de System.in.
-     */
+
     private final Scanner scanner;
+    private final PropiedadServiceImpl propiedadService;
+    private final EscrituraNotarialServiceImpl escrituraService;
 
-    /**
-     * Servicio de personas para operaciones CRUD.
-     * También proporciona acceso a DomicilioService mediante getDomicilioService().
-     */
-    private final PersonaServiceImpl personaService;
-
-    /**
-     * Constructor con inyección de dependencias.
-     * Valida que las dependencias no sean null (fail-fast).
-     *
-     * @param scanner Scanner compartido para entrada de usuario
-     * @param personaService Servicio de personas
-     * @throws IllegalArgumentException si alguna dependencia es null
-     */
-    public MenuHandler(Scanner scanner, PersonaServiceImpl personaService) {
+    public MenuHandler(Scanner scanner,
+                       PropiedadServiceImpl propiedadService,
+                       EscrituraNotarialServiceImpl escrituraService) {
         if (scanner == null) {
             throw new IllegalArgumentException("Scanner no puede ser null");
         }
-        if (personaService == null) {
-            throw new IllegalArgumentException("PersonaService no puede ser null");
+        if (propiedadService == null) {
+            throw new IllegalArgumentException("PropiedadService no puede ser null");
         }
+        if (escrituraService == null) {
+            throw new IllegalArgumentException("EscrituraService no puede ser null");
+        }
+
         this.scanner = scanner;
-        this.personaService = personaService;
+        this.propiedadService = propiedadService;
+        this.escrituraService = escrituraService;
     }
 
     /**
-     * Opción 1: Crear nueva persona (con domicilio opcional).
+     * Opción 1: Crear propiedad (opcionalmente asociar una escritura
+     * existente).
      *
-     * Flujo:
-     * 1. Solicita nombre, apellido y DNI
-     * 2. Pregunta si desea agregar domicilio
-     * 3. Si sí, captura calle y número
-     * 4. Crea objeto Persona y opcionalmente Domicilio
-     * 5. Invoca personaService.insertar() que:
-     *    - Valida datos (nombre, apellido, DNI obligatorios)
-     *    - Valida DNI único (RN-001)
-     *    - Si hay domicilio, lo inserta primero (obtiene ID)
-     *    - Inserta persona con FK domicilio_id correcta
-     *
-     * Input trimming: Aplica .trim() a todas las entradas (patrón consistente).
-     *
-     * Manejo de errores:
-     * - IllegalArgumentException: Validaciones de negocio (muestra mensaje al usuario)
-     * - SQLException: Errores de BD (muestra mensaje al usuario)
-     * - Todos los errores se capturan y muestran, NO se propagan al menú principal
+     * Flujo: - Captura padron, direccion, superficie, destino, antiguedad -
+     * Pregunta si desea asociar una escritura existente (ID) o dejarla null -
+     * Crea Propiedad y delega a propiedadService.insertar()
      */
-    public void crearPersona() {
+    public void crearPropiedad() {
         try {
-            System.out.print("Nombre: ");
-            String nombre = scanner.nextLine().trim();
-            System.out.print("Apellido: ");
-            String apellido = scanner.nextLine().trim();
-            System.out.print("DNI: ");
-            String dni = scanner.nextLine().trim();
+            System.out.print("Padrón catastral: ");
+            String padron = scanner.nextLine().trim();
 
-            Domicilio domicilio = null;
-            System.out.print("¿Desea agregar un domicilio? (s/n): ");
-            if (scanner.nextLine().equalsIgnoreCase("s")) {
-                domicilio = crearDomicilio();
+            System.out.print("Dirección: ");
+            String direccion = scanner.nextLine().trim();
+
+            System.out.print("Superficie (m2) (ej: 123.45): ");
+            String supStr = scanner.nextLine().trim();
+            BigDecimal superficie = new BigDecimal(supStr);
+
+            System.out.print("Destino (RES/COM) (Enter para null): ");
+            String destinoStr = scanner.nextLine().trim();
+            Destino destino = null;
+            if (!destinoStr.isEmpty()) {
+                try {
+                    destino = Destino.valueOf(destinoStr.toUpperCase());
+                } catch (IllegalArgumentException e) {
+                    System.out.println("Destino inválido. Usando null.");
+                    destino = null;
+                }
             }
 
-            Persona persona = new Persona(0, nombre, apellido, dni);
-            persona.setDomicilio(domicilio);
-            personaService.insertar(persona);
-            System.out.println("Persona creada exitosamente con ID: " + persona.getId());
+            System.out.print("Antigüedad (años, Enter para 0): ");
+            String antigStr = scanner.nextLine().trim();
+            int antig = antigStr.isEmpty() ? 0 : Integer.parseInt(antigStr);
+
+            // Asociar escritura opcional
+            EscrituraNotarial escritura = null;
+            System.out.print("¿Desea asociar una escritura existente? (s/n): ");
+            if (scanner.nextLine().equalsIgnoreCase("s")) {
+                System.out.print("ID de la escritura a asociar: ");
+                int idEscritura = Integer.parseInt(scanner.nextLine());
+                escritura = escrituraService.getById(idEscritura);
+                if (escritura == null) {
+                    System.out.println("Escritura no encontrada. La propiedad se creará sin asociación.");
+                    escritura = null;
+                }
+            }
+
+            Propiedad propiedad = new Propiedad();
+            propiedad.setPadronCatastral(padron);
+            propiedad.setDireccion(direccion);
+            propiedad.setSuperficieM2(superficie);
+            propiedad.setDestino(destino);
+            propiedad.setAntiguedad(antig);
+            propiedad.setEscrituraNotarial(escritura);
+
+            propiedadService.insertar(propiedad);
+            System.out.println("Propiedad creada con ID: " + propiedad.getId());
+        } catch (NumberFormatException nfe) {
+            System.err.println("Entrada numerica invalida: " + nfe.getMessage());
         } catch (Exception e) {
-            System.err.println("Error al crear persona: " + e.getMessage());
+            System.err.println("Error al crear propiedad: " + e.getMessage());
         }
     }
 
     /**
-     * Opción 2: Listar personas (todas o filtradas por nombre/apellido).
+     * Opción 2: Listar propiedades (todas o buscar por padrón/dirección).
      *
-     * Submenú:
-     * 1. Listar todas las personas activas (getAll)
-     * 2. Buscar por nombre o apellido con LIKE (buscarPorNombreApellido)
-     *
-     * Muestra:
-     * - ID, Nombre, Apellido, DNI
-     * - Domicilio (si tiene): Calle Número
-     *
-     * Manejo de casos especiales:
-     * - Si no hay personas: Muestra "No se encontraron personas"
-     * - Si la persona no tiene domicilio: Solo muestra datos de persona
-     *
-     * Búsqueda por nombre/apellido:
-     * - Usa PersonaDAO.buscarPorNombreApellido() que hace LIKE '%filtro%'
-     * - Insensible a mayúsculas en MySQL (depende de collation)
-     * - Busca en nombre O apellido
+     * Submenu simple: (1) Listar todas, (2) Buscar por texto
      */
-    public void listarPersonas() {
+    public void listarPropiedades() {
         try {
-            System.out.print("¿Desea (1) listar todos o (2) buscar por nombre/apellido? Ingrese opcion: ");
-            int subopcion = Integer.parseInt(scanner.nextLine());
+            System.out.print("¿Desea (1) listar todos o (2) buscar por padrón/dirección? Ingrese opción: ");
+            int subop = Integer.parseInt(scanner.nextLine());
 
-            List<Persona> personas;
-            if (subopcion == 1) {
-                personas = personaService.getAll();
-            } else if (subopcion == 2) {
+            List<Propiedad> props;
+            if (subop == 1) {
+                props = propiedadService.getAll();
+            } else if (subop == 2) {
                 System.out.print("Ingrese texto a buscar: ");
                 String filtro = scanner.nextLine().trim();
-                personas = personaService.buscarPorNombreApellido(filtro);
+                // Supongo que propiedadService tiene un método de búsqueda; si no existe usar getAll() y filtrar aquí.
+                // Aquí llamo getAll() y filtro en memoria como fallback.
+                props = propiedadService.getAll();
+                props.removeIf(p -> {
+                    boolean matchPadron = p.getPadronCatastral() != null && p.getPadronCatastral().contains(filtro);
+                    boolean matchDir = p.getDireccion() != null && p.getDireccion().contains(filtro);
+                    return !(matchPadron || matchDir);
+                });
             } else {
-                System.out.println("Opcion invalida.");
+                System.out.println("Opción inválida.");
                 return;
             }
 
-            if (personas.isEmpty()) {
-                System.out.println("No se encontraron personas.");
+            if (props.isEmpty()) {
+                System.out.println("No se encontraron propiedades.");
                 return;
             }
 
-            for (Persona p : personas) {
-                System.out.println("ID: " + p.getId() + ", Nombre: " + p.getNombre() +
-                        ", Apellido: " + p.getApellido() + ", DNI: " + p.getDni());
-                if (p.getDomicilio() != null) {
-                    System.out.println("   Domicilio: " + p.getDomicilio().getCalle() +
-                            " " + p.getDomicilio().getNumero());
-                }
+            for (Propiedad p : props) {
+                System.out.println("ID: " + p.getId()
+                        + ", Padrón: " + p.getPadronCatastral()
+                        + ", Dirección: " + p.getDireccion()
+                        + ", Sup(m2): " + p.getSuperficieM2()
+                        + ", Destino: " + (p.getDestino() != null ? p.getDestino() : "N/A")
+                        + ", Antigüedad: " + p.getAntiguedad()
+                        + ", Escritura ID: " + (p.getEscrituraNotarial() != null ? p.getEscrituraNotarial().getId() : "N/A")
+                );
             }
         } catch (Exception e) {
-            System.err.println("Error al listar personas: " + e.getMessage());
+            System.err.println("Error al listar propiedades: " + e.getMessage());
         }
     }
 
     /**
-     * Opción 3: Actualizar persona existente.
-     *
-     * Flujo:
-     * 1. Solicita ID de la persona
-     * 2. Obtiene persona actual de la BD
-     * 3. Muestra valores actuales y permite actualizar:
-     *    - Nombre (Enter para mantener actual)
-     *    - Apellido (Enter para mantener actual)
-     *    - DNI (Enter para mantener actual)
-     * 4. Llama a actualizarDomicilioDePersona() para manejar cambios en domicilio
-     * 5. Invoca personaService.actualizar() que valida:
-     *    - Datos obligatorios (nombre, apellido, DNI)
-     *    - DNI único (RN-001), excepto para la misma persona
+     * Opción 3: Actualizar propiedad existente.
      *
      * Patrón "Enter para mantener":
-     * - Lee input con scanner.nextLine().trim()
-     * - Si isEmpty() → NO actualiza el campo (mantiene valor actual)
-     * - Si tiene valor → Actualiza el campo
-     *
-     * IMPORTANTE: Esta operación NO actualiza el domicilio directamente.
-     * El domicilio se maneja en actualizarDomicilioDePersona() que puede:
-     * - Actualizar domicilio existente (afecta a TODAS las personas que lo comparten)
-     * - Agregar nuevo domicilio si la persona no tenía
-     * - Dejar domicilio sin cambios
      */
-    public void actualizarPersona() {
+    public void actualizarPropiedad() {
         try {
-            System.out.print("ID de la persona a actualizar: ");
+            System.out.print("ID de la propiedad a actualizar: ");
             int id = Integer.parseInt(scanner.nextLine());
-            Persona p = personaService.getById(id);
-
+            Propiedad p = propiedadService.getById(id);
             if (p == null) {
-                System.out.println("Persona no encontrada.");
+                System.out.println("Propiedad no encontrada.");
                 return;
             }
 
-            System.out.print("Nuevo nombre (actual: " + p.getNombre() + ", Enter para mantener): ");
-            String nombre = scanner.nextLine().trim();
-            if (!nombre.isEmpty()) {
-                p.setNombre(nombre);
+            System.out.print("Nuevo padrón (actual: " + p.getPadronCatastral() + ", Enter para mantener): ");
+            String padron = scanner.nextLine().trim();
+            if (!padron.isEmpty()) {
+                p.setPadronCatastral(padron);
             }
 
-            System.out.print("Nuevo apellido (actual: " + p.getApellido() + ", Enter para mantener): ");
-            String apellido = scanner.nextLine().trim();
-            if (!apellido.isEmpty()) {
-                p.setApellido(apellido);
+            System.out.print("Nueva dirección (actual: " + p.getDireccion() + ", Enter para mantener): ");
+            String direccion = scanner.nextLine().trim();
+            if (!direccion.isEmpty()) {
+                p.setDireccion(direccion);
             }
 
-            System.out.print("Nuevo DNI (actual: " + p.getDni() + ", Enter para mantener): ");
-            String dni = scanner.nextLine().trim();
-            if (!dni.isEmpty()) {
-                p.setDni(dni);
+            System.out.print("Nueva superficie (actual: " + p.getSuperficieM2() + ", Enter para mantener): ");
+            String supStr = scanner.nextLine().trim();
+            if (!supStr.isEmpty()) {
+                p.setSuperficieM2(new BigDecimal(supStr));
             }
 
-            actualizarDomicilioDePersona(p);
-            personaService.actualizar(p);
-            System.out.println("Persona actualizada exitosamente.");
-        } catch (Exception e) {
-            System.err.println("Error al actualizar persona: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Opción 4: Eliminar persona (soft delete).
-     *
-     * Flujo:
-     * 1. Solicita ID de la persona
-     * 2. Invoca personaService.eliminar() que:
-     *    - Marca persona.eliminado = TRUE
-     *    - NO elimina el domicilio asociado (RN-037)
-     *
-     * IMPORTANTE: El domicilio NO se elimina porque:
-     * - Múltiples personas pueden compartir un domicilio
-     * - Si se eliminara, afectaría a otras personas
-     *
-     * Si se quiere eliminar también el domicilio:
-     * - Usar opción 10: "Eliminar domicilio de una persona" (eliminarDomicilioPorPersona)
-     * - Esa opción primero desasocia el domicilio, luego lo elimina (seguro)
-     */
-    public void eliminarPersona() {
-        try {
-            System.out.print("ID de la persona a eliminar: ");
-            int id = Integer.parseInt(scanner.nextLine());
-            personaService.eliminar(id);
-            System.out.println("Persona eliminada exitosamente.");
-        } catch (Exception e) {
-            System.err.println("Error al eliminar persona: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Opción 5: Crear domicilio independiente (sin asociar a persona).
-     *
-     * Flujo:
-     * 1. Llama a crearDomicilio() para capturar calle y número
-     * 2. Invoca domicilioService.insertar() que:
-     *    - Valida calle y número obligatorios (RN-023)
-     *    - Inserta en BD y asigna ID autogenerado
-     * 3. Muestra ID generado
-     *
-     * Uso típico:
-     * - Crear domicilio que luego se asignará a varias personas (opción 7)
-     * - Pre-cargar domicilios en la BD
-     */
-    public void crearDomicilioIndependiente() {
-        try {
-            Domicilio domicilio = crearDomicilio();
-            personaService.getDomicilioService().insertar(domicilio);
-            System.out.println("Domicilio creado exitosamente con ID: " + domicilio.getId());
-        } catch (Exception e) {
-            System.err.println("Error al crear domicilio: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Opción 6: Listar todos los domicilios activos.
-     *
-     * Muestra: ID, Calle Número
-     *
-     * Uso típico:
-     * - Ver domicilios disponibles antes de asignar a persona (opción 7)
-     * - Consultar ID de domicilio para actualizar (opción 9) o eliminar (opción 8)
-     *
-     * Nota: Solo muestra domicilios con eliminado=FALSE (soft delete).
-     */
-    public void listarDomicilios() {
-        try {
-            List<Domicilio> domicilios = personaService.getDomicilioService().getAll();
-            if (domicilios.isEmpty()) {
-                System.out.println("No se encontraron domicilios.");
-                return;
-            }
-            for (Domicilio d : domicilios) {
-                System.out.println("ID: " + d.getId() + ", " + d.getCalle() + " " + d.getNumero());
-            }
-        } catch (Exception e) {
-            System.err.println("Error al listar domicilios: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Opción 9: Actualizar domicilio por ID.
-     *
-     * Flujo:
-     * 1. Solicita ID del domicilio
-     * 2. Obtiene domicilio actual de la BD
-     * 3. Muestra valores actuales y permite actualizar:
-     *    - Calle (Enter para mantener actual)
-     *    - Número (Enter para mantener actual)
-     * 4. Invoca domicilioService.actualizar()
-     *
-     * ⚠️ IMPORTANTE (RN-040): Si varias personas comparten este domicilio,
-     * la actualización los afectará a TODAS.
-     *
-     * Ejemplo:
-     * - Domicilio ID=1 "Av. Siempreviva 742" está asociado a 3 personas
-     * - Si se actualiza a "Calle Nueva 123", las 3 personas tendrán la nueva dirección
-     *
-     * Esto es CORRECTO para familias que viven juntas.
-     * Si se quiere cambiar la dirección de UNA sola persona:
-     * 1. Crear nuevo domicilio (opción 5)
-     * 2. Asignar a la persona (opción 7)
-     */
-    public void actualizarDomicilioPorId() {
-        try {
-            System.out.print("ID del domicilio a actualizar: ");
-            int id = Integer.parseInt(scanner.nextLine());
-            Domicilio d = personaService.getDomicilioService().getById(id);
-
-            if (d == null) {
-                System.out.println("Domicilio no encontrado.");
-                return;
-            }
-
-            System.out.print("Nueva calle (actual: " + d.getCalle() + ", Enter para mantener): ");
-            String calle = scanner.nextLine().trim();
-            if (!calle.isEmpty()) {
-                d.setCalle(calle);
-            }
-
-            System.out.print("Nuevo numero (actual: " + d.getNumero() + ", Enter para mantener): ");
-            String numero = scanner.nextLine().trim();
-            if (!numero.isEmpty()) {
-                d.setNumero(numero);
-            }
-
-            personaService.getDomicilioService().actualizar(d);
-            System.out.println("Domicilio actualizado exitosamente.");
-        } catch (Exception e) {
-            System.err.println("Error al actualizar domicilio: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Opción 8: Eliminar domicilio por ID (PELIGROSO - soft delete directo).
-     *
-     * ⚠️ PELIGRO (RN-029): Este método NO verifica si hay personas asociadas.
-     * Si hay personas con FK a este domicilio, quedarán con referencia huérfana.
-     *
-     * Flujo:
-     * 1. Solicita ID del domicilio
-     * 2. Invoca domicilioService.eliminar() directamente
-     * 3. Marca domicilio.eliminado = TRUE
-     *
-     * Problemas potenciales:
-     * - Personas con domicilio_id apuntando a domicilio "eliminado"
-     * - Datos inconsistentes en la BD
-     *
-     * ALTERNATIVA SEGURA: Opción 10 (eliminarDomicilioPorPersona)
-     * - Primero desasocia domicilio de la persona (domicilio_id = NULL)
-     * - Luego elimina el domicilio
-     * - Garantiza consistencia
-     *
-     * Uso válido:
-     * - Cuando se está seguro de que el domicilio NO tiene personas asociadas
-     * - Limpiar domicilios creados por error
-     */
-    public void eliminarDomicilioPorId() {
-        try {
-            System.out.print("ID del domicilio a eliminar: ");
-            int id = Integer.parseInt(scanner.nextLine());
-            personaService.getDomicilioService().eliminar(id);
-            System.out.println("Domicilio eliminado exitosamente.");
-        } catch (Exception e) {
-            System.err.println("Error al eliminar domicilio: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Opción 7: Actualizar domicilio de una persona específica.
-     *
-     * Flujo:
-     * 1. Solicita ID de la persona
-     * 2. Verifica que la persona exista y tenga domicilio
-     * 3. Muestra valores actuales del domicilio
-     * 4. Permite actualizar calle y número
-     * 5. Invoca domicilioService.actualizar()
-     *
-     * ⚠️ IMPORTANTE (RN-040): Esta operación actualiza el domicilio compartido.
-     * Si otras personas tienen el mismo domicilio, también se les actualizará.
-     *
-     * Diferencia con opción 9 (actualizarDomicilioPorId):
-     * - Esta opción: Busca persona primero, luego actualiza su domicilio
-     * - Opción 9: Actualiza domicilio directamente por ID
-     *
-     * Ambas tienen el mismo efecto (RN-040): afectan a TODAS las personas
-     * que comparten el domicilio.
-     */
-    public void actualizarDomicilioPorPersona() {
-        try {
-            System.out.print("ID de la persona cuyo domicilio desea actualizar: ");
-            int personaId = Integer.parseInt(scanner.nextLine());
-            Persona p = personaService.getById(personaId);
-
-            if (p == null) {
-                System.out.println("Persona no encontrada.");
-                return;
-            }
-
-            if (p.getDomicilio() == null) {
-                System.out.println("La persona no tiene domicilio asociado.");
-                return;
-            }
-
-            Domicilio d = p.getDomicilio();
-            System.out.print("Nueva calle (" + d.getCalle() + "): ");
-            String calle = scanner.nextLine().trim();
-            if (!calle.isEmpty()) {
-                d.setCalle(calle);
-            }
-
-            System.out.print("Nuevo numero (" + d.getNumero() + "): ");
-            String numero = scanner.nextLine().trim();
-            if (!numero.isEmpty()) {
-                d.setNumero(numero);
-            }
-
-            personaService.getDomicilioService().actualizar(d);
-            System.out.println("Domicilio actualizado exitosamente.");
-        } catch (Exception e) {
-            System.err.println("Error al actualizar domicilio: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Opción 10: Eliminar domicilio de una persona (MÉTODO SEGURO - RN-029 solucionado).
-     *
-     * Flujo transaccional SEGURO:
-     * 1. Solicita ID de la persona
-     * 2. Verifica que la persona exista y tenga domicilio
-     * 3. Invoca personaService.eliminarDomicilioDePersona() que:
-     *    a. Desasocia domicilio de persona (persona.domicilio = null)
-     *    b. Actualiza persona en BD (domicilio_id = NULL)
-     *    c. Elimina el domicilio (ahora no hay FKs apuntando a él)
-     *
-     * Ventaja sobre opción 8 (eliminarDomicilioPorId):
-     * - Garantiza consistencia: Primero actualiza FK, luego elimina
-     * - NO deja referencias huérfanas
-     * - Implementa eliminación segura recomendada en RN-029
-     *
-     * Este es el método RECOMENDADO para eliminar domicilios en producción.
-     */
-    public void eliminarDomicilioPorPersona() {
-        try {
-            System.out.print("ID de la persona cuyo domicilio desea eliminar: ");
-            int personaId = Integer.parseInt(scanner.nextLine());
-            Persona p = personaService.getById(personaId);
-
-            if (p == null) {
-                System.out.println("Persona no encontrada.");
-                return;
-            }
-
-            if (p.getDomicilio() == null) {
-                System.out.println("La persona no tiene domicilio asociado.");
-                return;
-            }
-
-            int domicilioId = p.getDomicilio().getId();
-            personaService.eliminarDomicilioDePersona(personaId, domicilioId);
-            System.out.println("Domicilio eliminado exitosamente y referencia actualizada.");
-        } catch (Exception e) {
-            System.err.println("Error al eliminar domicilio: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Método auxiliar privado: Crea un objeto Domicilio capturando calle y número.
-     *
-     * Flujo:
-     * 1. Solicita calle (con trim)
-     * 2. Solicita número (con trim)
-     * 3. Crea objeto Domicilio con ID=0 (será asignado por BD al insertar)
-     *
-     * Usado por:
-     * - crearPersona(): Para agregar domicilio al crear persona
-     * - crearDomicilioIndependiente(): Para crear domicilio sin asociar
-     * - actualizarDomicilioDePersona(): Para agregar domicilio a persona sin domicilio
-     *
-     * Nota: NO persiste en BD, solo crea el objeto en memoria.
-     * El caller es responsable de insertar el domicilio.
-     *
-     * @return Domicilio nuevo (no persistido, ID=0)
-     */
-    private Domicilio crearDomicilio() {
-        System.out.print("Calle: ");
-        String calle = scanner.nextLine().trim();
-        System.out.print("Numero: ");
-        String numero = scanner.nextLine().trim();
-        return new Domicilio(0, calle, numero);
-    }
-
-    /**
-     * Método auxiliar privado: Maneja actualización de domicilio dentro de actualizar persona.
-     *
-     * Casos:
-     * 1. Persona TIENE domicilio:
-     *    - Pregunta si desea actualizar
-     *    - Si sí, permite cambiar calle y número (Enter para mantener)
-     *    - Actualiza domicilio en BD (afecta a TODAS las personas que lo comparten)
-     *
-     * 2. Persona NO TIENE domicilio:
-     *    - Pregunta si desea agregar uno
-     *    - Si sí, captura calle y número con crearDomicilio()
-     *    - Inserta domicilio en BD (obtiene ID)
-     *    - Asocia domicilio a la persona
-     *
-     * Usado exclusivamente por actualizarPersona() (opción 3).
-     *
-     * IMPORTANTE: El parámetro Persona se modifica in-place (setDomicilio).
-     * El caller debe invocar personaService.actualizar() después para persistir.
-     *
-     * @param p Persona a la que se le actualizará/agregará domicilio
-     * @throws Exception Si hay error al insertar/actualizar domicilio
-     */
-    private void actualizarDomicilioDePersona(Persona p) throws Exception {
-        if (p.getDomicilio() != null) {
-            System.out.print("¿Desea actualizar el domicilio? (s/n): ");
-            if (scanner.nextLine().equalsIgnoreCase("s")) {
-                System.out.print("Nueva calle (" + p.getDomicilio().getCalle() + "): ");
-                String calle = scanner.nextLine().trim();
-                if (!calle.isEmpty()) {
-                    p.getDomicilio().setCalle(calle);
+            System.out.print("Nuevo destino (RES/COM) (actual: " + (p.getDestino() != null ? p.getDestino() : "N/A") + ", Enter para mantener/null): ");
+            String destinoStr = scanner.nextLine().trim();
+            if (!destinoStr.isEmpty()) {
+                try {
+                    p.setDestino(Destino.valueOf(destinoStr.toUpperCase()));
+                } catch (IllegalArgumentException e) {
+                    System.out.println("Destino inválido, se mantiene el valor actual.");
                 }
+            }
 
-                System.out.print("Nuevo numero (" + p.getDomicilio().getNumero() + "): ");
-                String numero = scanner.nextLine().trim();
-                if (!numero.isEmpty()) {
-                    p.getDomicilio().setNumero(numero);
+            System.out.print("Nueva antigüedad (actual: " + p.getAntiguedad() + ", Enter para mantener): ");
+            String antigStr = scanner.nextLine().trim();
+            if (!antigStr.isEmpty()) {
+                p.setAntiguedad(Integer.parseInt(antigStr));
+            }
+
+            // Manejo asociación/desasociación de escritura opcional
+            System.out.print("¿Desea (1) cambiar/actualizar asociación de escritura, (2) mantener actual? Ingrese opción: ");
+            String opt = scanner.nextLine().trim();
+            if ("1".equals(opt)) {
+                System.out.print("Ingrese ID de escritura para asociar (0 para desasociar): ");
+                int idEsc = Integer.parseInt(scanner.nextLine());
+                if (idEsc <= 0) {
+                    p.setEscrituraNotarial(null);
+                } else {
+                    EscrituraNotarial esc = escrituraService.getById(idEsc);
+                    if (esc == null) {
+                        System.out.println("Escritura no encontrada. Se mantiene la asociación actual.");
+                    } else {
+                        p.setEscrituraNotarial(esc);
+                    }
                 }
+            }
 
-                personaService.getDomicilioService().actualizar(p.getDomicilio());
-            }
-        } else {
-            System.out.print("La persona no tiene domicilio. ¿Desea agregar uno? (s/n): ");
-            if (scanner.nextLine().equalsIgnoreCase("s")) {
-                Domicilio nuevoDom = crearDomicilio();
-                personaService.getDomicilioService().insertar(nuevoDom);
-                p.setDomicilio(nuevoDom);
-            }
+            propiedadService.actualizar(p);
+            System.out.println("Propiedad actualizada exitosamente.");
+        } catch (NumberFormatException nfe) {
+            System.err.println("Entrada numérica inválida: " + nfe.getMessage());
+        } catch (Exception e) {
+            System.err.println("Error al actualizar propiedad: " + e.getMessage());
         }
+    }
+
+    /**
+     * Opción 4: Eliminar propiedad (soft delete).
+     */
+    public void eliminarPropiedad() {
+        try {
+            System.out.print("ID de la propiedad a eliminar: ");
+            int id = Integer.parseInt(scanner.nextLine());
+            propiedadService.eliminar(id);
+            System.out.println("Propiedad eliminada exitosamente.");
+        } catch (Exception e) {
+            System.err.println("Error al eliminar propiedad: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Opción 5: Crear escritura notarial.
+     */
+    public void crearEscritura() {
+        try {
+            EscrituraNotarial e = crearEscrituraDesdeInput();
+            escrituraService.insertar(e);
+            System.out.println("Escritura creada con ID: " + e.getId());
+        } catch (NumberFormatException nfe) {
+            System.err.println("Entrada numérica inválida: " + nfe.getMessage());
+        } catch (Exception ex) {
+            System.err.println("Error al crear escritura: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Opción 6: Listar escrituras notariales.
+     */
+    public void listarEscrituras() {
+        try {
+            List<EscrituraNotarial> list = escrituraService.getAll();
+            if (list.isEmpty()) {
+                System.out.println("No se encontraron escrituras.");
+                return;
+            }
+            for (EscrituraNotarial e : list) {
+                System.out.println("ID: " + e.getId()
+                        + ", Nro: " + e.getNroEscritura()
+                        + ", Fecha: " + e.getFecha()
+                        + ", Notaría: " + e.getNotaria()
+                        + ", Tomo: " + e.getTomo()
+                        + ", Folio: " + e.getFolio()
+                );
+            }
+        } catch (Exception e) {
+            System.err.println("Error al listar escrituras: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Opción 7: Actualizar escritura notarial.
+     */
+    public void actualizarEscritura() {
+        try {
+            System.out.print("ID de la escritura a actualizar: ");
+            int id = Integer.parseInt(scanner.nextLine());
+            EscrituraNotarial e = escrituraService.getById(id);
+            if (e == null) {
+                System.out.println("Escritura no encontrada.");
+                return;
+            }
+
+            System.out.print("Nuevo nro de escritura (actual: " + e.getNroEscritura() + ", Enter para mantener): ");
+            String nro = scanner.nextLine().trim();
+            if (!nro.isEmpty()) {
+                e.setNroEscritura(nro);
+            }
+
+            System.out.print("Nueva fecha (YYYY-MM-DD) (actual: " + e.getFecha() + ", Enter para mantener): ");
+            String fechaStr = scanner.nextLine().trim();
+            if (!fechaStr.isEmpty()) {
+                e.setFecha(LocalDate.parse(fechaStr));
+            }
+
+            System.out.print("Nueva notaría (actual: " + e.getNotaria() + ", Enter para mantener): ");
+            String notaria = scanner.nextLine().trim();
+            if (!notaria.isEmpty()) {
+                e.setNotaria(notaria);
+            }
+
+            System.out.print("Nuevo tomo (actual: " + e.getTomo() + ", Enter para mantener): ");
+            String tomo = scanner.nextLine().trim();
+            if (!tomo.isEmpty()) {
+                e.setTomo(tomo);
+            }
+
+            System.out.print("Nuevo folio (actual: " + e.getFolio() + ", Enter para mantener): ");
+            String folio = scanner.nextLine().trim();
+            if (!folio.isEmpty()) {
+                e.setFolio(folio);
+            }
+
+            System.out.print("Nuevas observaciones (Enter para mantener): ");
+            String obs = scanner.nextLine().trim();
+            if (!obs.isEmpty()) {
+                e.setObservaciones(obs);
+            }
+
+            escrituraService.actualizar(e);
+            System.out.println("Escritura actualizada exitosamente.");
+        } catch (Exception ex) {
+            System.err.println("Error al actualizar escritura: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Opción 8: Eliminar escritura notarial (soft delete).
+     *
+     * Nota: No desasocia automáticamente de propiedades; la BD/servicio debe
+     * garantizar integridad según reglas.
+     */
+    public void eliminarEscritura() {
+        try {
+            System.out.print("ID de la escritura a eliminar: ");
+            int id = Integer.parseInt(scanner.nextLine());
+            escrituraService.eliminar(id);
+            System.out.println("Escritura eliminada exitosamente.");
+        } catch (Exception e) {
+            System.err.println("Error al eliminar escritura: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Opción 9: Asociar una escritura existente a una propiedad.
+     *
+     * Flujo seguro: - Solicita ID de propiedad e ID de escritura - Verifica
+     * existencia de ambos - Asocia estableciendo escritura en la propiedad y
+     * actualizando la propiedad
+     */
+    public void asociarEscrituraAPropiedad() {
+        try {
+            System.out.print("ID de la propiedad: ");
+            int idProp = Integer.parseInt(scanner.nextLine());
+            Propiedad p = propiedadService.getById(idProp);
+            if (p == null) {
+                System.out.println("Propiedad no encontrada.");
+                return;
+            }
+
+            System.out.print("ID de la escritura a asociar: ");
+            int idEsc = Integer.parseInt(scanner.nextLine());
+            EscrituraNotarial e = escrituraService.getById(idEsc);
+            if (e == null) {
+                System.out.println("Escritura no encontrada.");
+                return;
+            }
+
+            p.setEscrituraNotarial(e);
+            propiedadService.actualizar(p);
+            System.out.println("Escritura asociada correctamente.");
+        } catch (Exception ex) {
+            System.err.println("Error al asociar escritura: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Opción 10: Desasociar escritura de propiedad (establece escritura_null).
+     */
+    public void desasociarEscrituraDePropiedad() {
+        try {
+            System.out.print("ID de la propiedad: ");
+            int idProp = Integer.parseInt(scanner.nextLine());
+            Propiedad p = propiedadService.getById(idProp);
+            if (p == null) {
+                System.out.println("Propiedad no encontrada.");
+                return;
+            }
+
+            p.setEscrituraNotarial(null);
+            propiedadService.actualizar(p);
+            System.out.println("Escritura desasociada correctamente.");
+        } catch (Exception ex) {
+            System.err.println("Error al desasociar escritura: " + ex.getMessage());
+        }
+    }
+
+    /* ----------------- Métodos auxiliares ----------------- */
+    /**
+     * Crea una EscrituraNotarial leyendo datos desde consola (sin persistir).
+     */
+    private EscrituraNotarial crearEscrituraDesdeInput() {
+        System.out.print("Número de escritura: ");
+        String nro = scanner.nextLine().trim();
+
+        System.out.print("Fecha (YYYY-MM-DD): ");
+        LocalDate fecha = LocalDate.parse(scanner.nextLine().trim());
+
+        System.out.print("Notaría (Enter para dejar vacía): ");
+        String notaria = scanner.nextLine().trim();
+
+        System.out.print("Tomo (Enter para dejar vacío): ");
+        String tomo = scanner.nextLine().trim();
+
+        System.out.print("Folio (Enter para dejar vacío): ");
+        String folio = scanner.nextLine().trim();
+
+        System.out.print("Observaciones (Enter para dejar vacío): ");
+        String obs = scanner.nextLine().trim();
+
+        EscrituraNotarial e = new EscrituraNotarial();
+        e.setNroEscritura(nro);
+        e.setFecha(fecha);
+        e.setNotaria(notaria.isEmpty() ? null : notaria);
+        e.setTomo(tomo.isEmpty() ? null : tomo);
+        e.setFolio(folio.isEmpty() ? null : folio);
+        e.setObservaciones(obs.isEmpty() ? null : obs);
+        return e;
     }
 }
